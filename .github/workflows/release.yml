@@ -1,0 +1,30 @@
+name: Release
+
+# Push a tag like v1.1.0 and this builds AudioGrab.app, zips it and
+# attaches AudioGrab.zip to a GitHub Release. Installed copies of the app
+# find it through the "Check for Updates" feature.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build app
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}" UNIVERSAL=1 bash scripts/build_app.sh
+
+      - name: Zip app
+        run: ditto -c -k --keepParent dist/AudioGrab.app AudioGrab.zip
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: AudioGrab.zip
+          generate_release_notes: true

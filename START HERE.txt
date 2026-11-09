@@ -1,0 +1,48 @@
+AudioGrab: install on your Mac
+==============================
+
+You need macOS 13 Ventura or newer and an internet connection.
+
+
+1. Double-click "Install AudioGrab.command" in this folder.
+
+   macOS will probably block it the first time, because it comes from the
+   internet and isn't from the App Store:
+
+   - macOS 15 Sequoia or newer: click "Done". Open System Settings >
+     Privacy & Security, scroll down, click "Open Anyway" next to
+     "Install AudioGrab.command", and confirm with your password.
+
+   - macOS 13 or 14: right-click the file, choose "Open", then click "Open".
+
+   If Terminal asks for access to your Downloads folder, click "OK".
+
+
+2. If a window asks to install the "command line developer tools", click
+   "Install" and then "Agree". It's free from Apple and only needed once
+   (5-20 minutes). The installer waits until it's done.
+
+
+3. Wait until the Terminal window says "AudioGrab is installed and open".
+   The app opens by itself. After that you'll find it in your Applications
+   folder.
+
+   Total time: about 5 minutes, or up to 30 minutes if step 2 was needed.
+
+
+Something went wrong?
+---------------------
+A file called "AudioGrab-install-log.txt" appears in this folder.
+Send it to whoever gave you AudioGrab.
+
+Another way to start the installer: open the Terminal app, type
+   bash
+followed by a space, drag "Install AudioGrab.command" into the Terminal
+window, and press Return.
+
+
+Removing AudioGrab
+------------------
+Drag AudioGrab from Applications to the Trash. Then also delete the folder
+~/Library/Application Support/AudioGrab (in Finder: Go > Go to Folder...).
+Your downloaded songs in Music > AudioGrab stay where they are.

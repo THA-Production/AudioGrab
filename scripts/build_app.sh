@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Builds dist/AudioGrab.app from the Swift package.
+#
+#   ./scripts/build_app.sh             # build for this Mac's architecture
+#   UNIVERSAL=1 ./scripts/build_app.sh # Apple Silicon + Intel (needs full Xcode)
+set -eo pipefail
+
+cd "$(dirname "$0")/.."
+
+APP_NAME="AudioGrab"
+BUNDLE_ID="local.audiograb.AudioGrab"
+VERSION="${VERSION:-1.0.0}"   # the release workflow sets this from the git tag
+DIST="dist"
+APP="$DIST/$APP_NAME.app"
+
+ARCH_FLAGS=()
+if [[ "${UNIVERSAL:-0}" == "1" ]]; then
+  ARCH_FLAGS=(--arch arm64 --arch x86_64)
+fi
+
+echo "▸ Building $APP_NAME (release)…"
+swift build -c release ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"}
+BIN_DIR="$(swift build -c release ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --show-bin-path)"
+
+echo "▸ Assembling $APP…"
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp "$BIN_DIR/$APP_NAME" "$APP/Contents/MacOS/$APP_NAME"
+
+ICON_KEY=""
+ICONSET="$DIST/AppIcon.iconset"
+rm -rf "$ICONSET"
+if swift scripts/make_icon.swift "$ICONSET" >/dev/null 2>&1 \
+   && iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"; then
+  ICON_KEY="<key>CFBundleIconFile</key><string>AppIcon</string>"
+else
+  echo "  (couldn't render the app icon — continuing without it)"
+fi
+rm -rf "$ICONSET"
+
+cat > "$APP/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>$APP_NAME</string>
+  <key>CFBundleDisplayName</key><string>$APP_NAME</string>
+  <key>CFBundleExecutable</key><string>$APP_NAME</string>
+  <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSPrincipalClass</key><string>NSApplication</string>
+  $ICON_KEY
+</dict>
+</plist>
+PLIST
+
+echo "▸ Signing (ad-hoc)…"
+codesign --force --deep --sign - "$APP"
+
+echo
+echo "✓ Built $APP"
+echo "  Install it with:  cp -R \"$APP\" /Applications/"
