@@ -152,6 +152,7 @@ struct ContentView: View {
 
     private var footer: some View {
         HStack(spacing: 12) {
+            THALogo(height: 22)
             Text(manager.summary)
                 .font(.caption)
                 .foregroundStyle(.secondary)

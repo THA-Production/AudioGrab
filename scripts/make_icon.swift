@@ -1,22 +1,15 @@
-// Renders the AudioGrab app icon into an .iconset folder.
-// Usage: swift scripts/make_icon.swift <output.iconset>
+// Renders the AudioGrab app icon into an .iconset folder from the master artwork.
+// Usage: swift scripts/make_icon.swift <output.iconset> [master.png]
 import AppKit
 
-let output = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "AppIcon.iconset")
+let args = CommandLine.arguments
+let output = URL(fileURLWithPath: args.count > 1 ? args[1] : "AppIcon.iconset")
+let masterPath = args.count > 2 ? args[2] : "Resources/AppIcon-master.png"
 try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
 
-/// A white SF Symbol, ready to draw.
-func whiteSymbol(_ name: String, pointSize: CGFloat, weight: NSFont.Weight) -> NSImage? {
-    let config = NSImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
-    guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-        .withSymbolConfiguration(config) else { return nil }
-    let tinted = NSImage(size: symbol.size)
-    tinted.lockFocus()
-    symbol.draw(in: NSRect(origin: .zero, size: symbol.size))
-    NSColor.white.set()
-    NSRect(origin: .zero, size: symbol.size).fill(using: .sourceAtop)
-    tinted.unlockFocus()
-    return tinted
+guard let master = NSImage(contentsOfFile: masterPath) else {
+    FileHandle.standardError.write("Can't read \(masterPath)\n".data(using: .utf8)!)
+    exit(1)
 }
 
 func render(pixels: Int) -> Data? {
@@ -28,37 +21,27 @@ func render(pixels: Int) -> Data? {
 
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+    NSGraphicsContext.current?.imageInterpolation = .high
 
     let size = CGFloat(pixels)
-    // macOS icons leave a margin around the rounded square.
+    // macOS icon grid: the tile is ~80% of the canvas with a soft shadow around it.
     let tile = NSRect(x: size * 0.1, y: size * 0.1, width: size * 0.8, height: size * 0.8)
-    let shape = NSBezierPath(roundedRect: tile, xRadius: size * 0.18, yRadius: size * 0.18)
+    let shape = NSBezierPath(roundedRect: tile, xRadius: tile.width * 0.225, yRadius: tile.width * 0.225)
 
     NSGraphicsContext.saveGraphicsState()
     let shadow = NSShadow()
-    shadow.shadowColor = NSColor.black.withAlphaComponent(0.25)
+    shadow.shadowColor = NSColor.black.withAlphaComponent(0.3)
     shadow.shadowOffset = NSSize(width: 0, height: -size * 0.01)
-    shadow.shadowBlurRadius = size * 0.03
+    shadow.shadowBlurRadius = size * 0.025
     shadow.set()
     NSColor.black.setFill()
     shape.fill()
     NSGraphicsContext.restoreGraphicsState()
 
-    let gradient = NSGradient(colors: [
-        NSColor(calibratedRed: 0.99, green: 0.36, blue: 0.48, alpha: 1),
-        NSColor(calibratedRed: 0.62, green: 0.30, blue: 0.95, alpha: 1),
-        NSColor(calibratedRed: 0.30, green: 0.35, blue: 0.98, alpha: 1),
-    ])
-    gradient?.draw(in: shape, angle: -55)
-
-    if let wave = whiteSymbol("waveform", pointSize: size * 0.30, weight: .semibold) {
-        let origin = NSPoint(x: (size - wave.size.width) / 2, y: size * 0.50 - wave.size.height * 0.25)
-        wave.draw(at: origin, from: .zero, operation: .sourceOver, fraction: 1)
-    }
-    if let arrow = whiteSymbol("arrow.down", pointSize: size * 0.20, weight: .bold) {
-        let origin = NSPoint(x: (size - arrow.size.width) / 2, y: size * 0.22)
-        arrow.draw(at: origin, from: .zero, operation: .sourceOver, fraction: 0.95)
-    }
+    NSGraphicsContext.saveGraphicsState()
+    shape.addClip()
+    master.draw(in: tile, from: .zero, operation: .sourceOver, fraction: 1)
+    NSGraphicsContext.restoreGraphicsState()
 
     NSGraphicsContext.restoreGraphicsState()
     return rep.representation(using: .png, properties: [:])

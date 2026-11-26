@@ -1,6 +1,31 @@
 import AppKit
 import SwiftUI
 
+/// The THA logo (white artwork on transparent), tinted to match the surrounding text.
+/// Loaded from the app bundle's Resources; shows nothing when run via `swift run`.
+struct THALogo: View {
+    var height: CGFloat = 16
+
+    private static let image: NSImage? = {
+        guard let url = Bundle.main.url(forResource: "THA-Logo", withExtension: "png"),
+              let image = NSImage(contentsOf: url) else { return nil }
+        image.isTemplate = true
+        return image
+    }()
+
+    var body: some View {
+        if let image = Self.image {
+            Image(nsImage: image)
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(height: height)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("THA")
+        }
+    }
+}
+
 struct PlatformIcon: View {
     let platform: Platform
     var size: CGFloat = 32

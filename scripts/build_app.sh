@@ -30,7 +30,8 @@ cp "$BIN_DIR/$APP_NAME" "$APP/Contents/MacOS/$APP_NAME"
 ICON_KEY=""
 ICONSET="$DIST/AppIcon.iconset"
 rm -rf "$ICONSET"
-if swift scripts/make_icon.swift "$ICONSET" >/dev/null 2>&1 \
+cp Resources/THA-Logo.png "$APP/Contents/Resources/THA-Logo.png"
+if swift scripts/make_icon.swift "$ICONSET" Resources/AppIcon-master.png >/dev/null 2>&1 \
    && iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"; then
   ICON_KEY="<key>CFBundleIconFile</key><string>AppIcon</string>"
 else
@@ -58,6 +59,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
+
+xattr -cr "$APP" 2>/dev/null || true   # Finder metadata on copied files breaks codesign
 
 echo "▸ Signing (ad-hoc)…"
 codesign --force --deep --sign - "$APP"
