@@ -20,6 +20,8 @@ final class AppSettings: ObservableObject {
         static let customFfmpegPath = "customFfmpegPath"
         static let autoUpdateYtDlp = "autoUpdateYtDlp"
         static let autoCheckAppUpdates = "autoCheckAppUpdates"
+        static let stemsAfterDownload = "stemsAfterDownload"
+        static let stemsInstrumental = "stemsInstrumental"
     }
 
     @Published var outputFolder: URL { didSet { store(outputFolder.path, Key.outputFolder) } }
@@ -35,6 +37,8 @@ final class AppSettings: ObservableObject {
     @Published var customFfmpegPath: String { didSet { store(customFfmpegPath, Key.customFfmpegPath) } }
     @Published var autoUpdateYtDlp: Bool { didSet { store(autoUpdateYtDlp, Key.autoUpdateYtDlp) } }
     @Published var autoCheckAppUpdates: Bool { didSet { store(autoCheckAppUpdates, Key.autoCheckAppUpdates) } }
+    @Published var stemsAfterDownload: Bool { didSet { store(stemsAfterDownload, Key.stemsAfterDownload) } }
+    @Published var stemsInstrumental: Bool { didSet { store(stemsInstrumental, Key.stemsInstrumental) } }
 
     private init() {
         let defaults = UserDefaults.standard
@@ -55,6 +59,8 @@ final class AppSettings: ObservableObject {
         customFfmpegPath = defaults.string(forKey: Key.customFfmpegPath) ?? ""
         autoUpdateYtDlp = defaults.object(forKey: Key.autoUpdateYtDlp) as? Bool ?? true
         autoCheckAppUpdates = defaults.object(forKey: Key.autoCheckAppUpdates) as? Bool ?? true
+        stemsAfterDownload = defaults.object(forKey: Key.stemsAfterDownload) as? Bool ?? false
+        stemsInstrumental = defaults.object(forKey: Key.stemsInstrumental) as? Bool ?? true
     }
 
     private func store(_ value: Any, _ key: String) {

@@ -19,7 +19,19 @@ if [[ "${UNIVERSAL:-0}" == "1" ]]; then
 fi
 
 echo "▸ Building $APP_NAME (release)…"
-swift build -c release ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"}
+if ! swift build -c release ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"}; then
+  # With only the Command Line Tools on macOS 27, the newest SDK needs a SwiftUI macro plugin that
+  # the tools don't include ("plugin for module 'SwiftUIMacros' not found"). The tools also carry
+  # older SDKs that build fine, so retry with the newest of those.
+  FALLBACK_SDK="$(ls -d /Library/Developer/CommandLineTools/SDKs/MacOSX26*.sdk 2>/dev/null | sort -V | tail -1)"
+  if [[ -z "${SDKROOT:-}" && -n "$FALLBACK_SDK" ]]; then
+    echo "▸ Retrying with $(basename "$FALLBACK_SDK")…"
+    export SDKROOT="$FALLBACK_SDK"
+    swift build -c release ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"}
+  else
+    exit 1
+  fi
+fi
 BIN_DIR="$(swift build -c release ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --show-bin-path)"
 
 echo "▸ Assembling $APP…"

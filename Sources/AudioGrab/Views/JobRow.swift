@@ -43,6 +43,14 @@ struct JobRow: View {
                         ProgressView()
                             .progressViewStyle(.linear)
                     }
+                } else if job.isSplittingStems {
+                    if let progress = job.stemProgress {
+                        ProgressView(value: progress)
+                            .progressViewStyle(.linear)
+                    } else {
+                        ProgressView()
+                            .progressViewStyle(.linear)
+                    }
                 }
             }
 
@@ -60,6 +68,11 @@ struct JobRow: View {
     // MARK: Status
 
     private var statusText: String {
+        if job.isSplittingStems { return job.stemStatus.isEmpty ? "Splitting into stems…" : job.stemStatus }
+        if let error = job.stemError { return "Stems failed: " + error }
+        if !job.stemFolders.isEmpty, job.state == .finished || job.state == .skipped {
+            return "Done · stems saved (vocals, drums, bass, other)"
+        }
         switch job.state {
         case .queued: return "Waiting…"
         case .resolving: return "Reading track info…"
@@ -74,6 +87,8 @@ struct JobRow: View {
     }
 
     private var statusColor: Color {
+        if job.isSplittingStems { return .secondary }
+        if job.stemError != nil { return .red }
         switch job.state {
         case .finished: return .green
         case .skipped: return .secondary
@@ -97,8 +112,21 @@ struct JobRow: View {
         HStack(spacing: 6) {
             switch job.state {
             case .finished, .skipped:
-                iconButton("play.circle", help: "Open") { job.openFile() }
-                iconButton("magnifyingglass.circle", help: "Show in Finder") { job.revealInFinder() }
+                if job.isSplittingStems {
+                    iconButton("xmark.circle", help: "Cancel stem splitting") { manager.cancel(job) }
+                } else {
+                    if job.canSplitStems {
+                        iconButton("waveform.path.badge.plus",
+                                   help: job.stemFolders.isEmpty ? "Split into stems (vocals, drums, bass, other)" : "Split into stems again") {
+                            manager.requestStems(job)
+                        }
+                    }
+                    if !job.stemFolders.isEmpty {
+                        iconButton("folder", help: "Show stems in Finder") { job.revealStems() }
+                    }
+                    iconButton("play.circle", help: "Open") { job.openFile() }
+                    iconButton("magnifyingglass.circle", help: "Show in Finder") { job.revealInFinder() }
+                }
             case .failed:
                 iconButton("doc.text.magnifyingglass", help: "Show log") { showingLog = true }
                 iconButton("arrow.clockwise.circle", help: "Try again") { manager.retry(job) }
@@ -107,7 +135,7 @@ struct JobRow: View {
             default:
                 iconButton("xmark.circle", help: "Cancel") { manager.cancel(job) }
             }
-            if job.state.isFinal {
+            if job.state.isFinal && !job.isSplittingStems {
                 iconButton("trash", help: "Remove from list") { manager.remove(job) }
             }
         }
@@ -129,6 +157,13 @@ struct JobRow: View {
             Button("Show in Finder") { job.revealInFinder() }
             Divider()
         }
+        if job.canSplitStems {
+            Button("Split into Stems") { manager.requestStems(job) }
+        }
+        if !job.stemFolders.isEmpty {
+            Button("Show Stems in Finder") { job.revealStems() }
+        }
+        if job.canSplitStems || !job.stemFolders.isEmpty { Divider() }
         Button("Copy Link") {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(job.sourceURL.absoluteString, forType: .string)
@@ -138,7 +173,7 @@ struct JobRow: View {
         if job.state.canRetry {
             Button("Try Again") { manager.retry(job) }
         }
-        if !job.state.isFinal {
+        if !job.state.isFinal || job.isSplittingStems {
             Button("Cancel") { manager.cancel(job) }
         }
         Button("Remove from List", role: .destructive) { manager.remove(job) }

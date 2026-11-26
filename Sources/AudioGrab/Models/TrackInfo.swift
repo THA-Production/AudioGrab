@@ -17,12 +17,6 @@ struct TrackInfo: Hashable, Sendable {
 
     var displayName: String { artists.isEmpty ? title : "\(artistLine) - \(title)" }
 
-    /// What we type into YouTube search to find this song.
-    var searchQuery: String {
-        guard let primary = artists.first, !primary.isEmpty else { return title }
-        return "\(primary) - \(title) audio"
-    }
-
     /// ffmpeg `-metadata` key/value pairs.
     var tags: [(key: String, value: String)] {
         var tags: [(key: String, value: String)] = [("title", title)]

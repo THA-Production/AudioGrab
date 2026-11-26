@@ -73,7 +73,7 @@ final class DownloadManager: ObservableObject {
 
     func schedule() {
         guard tools.isReady else { return }
-        var running = jobs.filter { $0.isRunning }.count
+        var running = jobs.filter { $0.isDownloading }.count
         for job in jobs where job.state == .queued && !job.isRunning {
             guard running < settings.maxConcurrent else { break }
             running += 1
@@ -82,6 +82,10 @@ final class DownloadManager: ObservableObject {
     }
 
     func cancel(_ job: DownloadJob) {
+        if job.isSplittingStems {
+            cancelStems(job)
+            return
+        }
         if let task = job.task {
             task.cancel()
         } else if job.state == .queued {
@@ -101,6 +105,7 @@ final class DownloadManager: ObservableObject {
 
     func remove(_ job: DownloadJob) {
         job.task?.cancel()
+        if job.isSplittingStems { cancelStems(job) }
         jobs.removeAll { $0 === job }
         revision &+= 1
     }
@@ -224,32 +229,34 @@ final class DownloadManager: ObservableObject {
         }
 
         let useOfficialCover = settings.embedThumbnail && track.artworkURL != nil && format.supportsCoverViaFFmpeg
-        let fallbackRequest = YTDLPRequest(
-            target: "ytsearch1:" + track.searchQuery,
-            outputDirectory: directory,
-            outputTemplate: FileNamer.escapeTemplate(baseName) + ".%(ext)s",
-            allowPlaylists: true,
-            embedThumbnail: settings.embedThumbnail && !useOfficialCover && format.supportsEmbeddedArtwork)
-
         job.state = .searching
         job.detail = ""
-        var outcome: YTDLPResult?
+        guard let ytdlp = tools.ytdlp else {
+            throw DownloadError.failed("yt-dlp isn't installed — see Settings › Tools.")
+        }
 
-        // Prefer a result whose length matches the original, which skips music videos with long intros.
-        if let duration = track.durationSeconds, duration > 0 {
-            let tolerance = max(10, duration * 0.08)
-            var filtered = fallbackRequest
-            filtered.target = "ytsearch6:" + track.searchQuery
-            filtered.matchFilter = "duration >= \(Int(duration - tolerance)) & duration <= \(Int(duration + tolerance))"
-            filtered.maxDownloads = 1
-            outcome = try await runYTDLP(filtered, for: job, matching: true)
+        // Find the actual recording: score every candidate instead of trusting the first result,
+        // and rather download nothing than the wrong song.
+        let match = try await YouTubeMatcher.find(
+            for: track, ytdlp: ytdlp, cookies: settings.cookieBrowser,
+            onLog: { line in await MainActor.run { job.appendLog(line) } })
+        guard let match else {
+            throw DownloadError.failed(
+                "Couldn't find a confident YouTube match for “\(track.displayName)”, so nothing was saved (better than the wrong song). Try again later, or paste the song's YouTube link.")
         }
-        if outcome?.files.isEmpty ?? true {
-            job.state = .searching
-            outcome = try await runYTDLP(fallbackRequest, for: job, matching: true)
-        }
-        guard let result = outcome, let file = result.files.first else {
-            throw DownloadError.failed(outcome?.errorMessage ?? "No matching audio found on YouTube.")
+        let source = "\(match.candidate.channel.isEmpty ? "YouTube" : match.candidate.channel) – \(match.candidate.title)"
+        job.appendLog("Using: \(source) (\(match.candidate.id))")
+
+        let request = YTDLPRequest(
+            target: "https://www.youtube.com/watch?v=\(match.candidate.id)",
+            outputDirectory: directory,
+            outputTemplate: FileNamer.escapeTemplate(baseName) + ".%(ext)s",
+            allowPlaylists: false,
+            embedThumbnail: settings.embedThumbnail && !useOfficialCover && format.supportsEmbeddedArtwork)
+        let result = try await runYTDLP(request, for: job, matching: true)
+        job.matchedTitle = source
+        guard let file = result.files.first else {
+            throw DownloadError.failed(result.errorMessage ?? "yt-dlp didn't produce a file (exit code \(result.status)).")
         }
 
         job.state = .tagging
@@ -259,7 +266,8 @@ final class DownloadManager: ObservableObject {
                 track, to: file, ffmpeg: ffmpeg, artwork: useOfficialCover ? track.artworkURL : nil)
             if let warning { job.appendLog("Tagging failed: \(warning)") }
         }
-        finish(job, files: [file], note: file.lastPathComponent)
+        let note = (match.confident ? "" : "Best guess, please check · ") + "From \(source)"
+        finish(job, files: [file], note: note)
     }
 
     private func finish(_ job: DownloadJob, files: [URL], note: String) {
@@ -267,6 +275,141 @@ final class DownloadManager: ObservableObject {
         job.progress = nil
         job.detail = note
         job.state = .finished
+        if settings.stemsAfterDownload, StemEngine.shared.isReady { enqueueStems(job) }
+    }
+
+    // MARK: Stem separation
+
+    private var stemQueue: [DownloadJob] = []
+    private var stemWorkerBusy = false
+
+    /// The "Split into stems" button. Offers to install the engine first if it isn't there yet.
+    func requestStems(_ job: DownloadJob) {
+        guard job.canSplitStems else { return }
+        let engine = StemEngine.shared
+        if engine.isReady {
+            enqueueStems(job)
+            return
+        }
+        guard StemEngine.isSupportedMac else {
+            presentAlert("Stem separation needs Apple Silicon",
+                         "The separation engine (PyTorch) doesn't run on Intel Macs.")
+            return
+        }
+        guard !engine.isInstalling else {
+            presentAlert("The stem engine is still installing", "Watch its progress in Settings › General, then try again.")
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = "Install the stem separation engine?"
+        alert.informativeText = "AudioGrab downloads Demucs, an open-source AI model that runs on your Mac. It's about 600 MB, is only downloaded once, and lives in Application Support (you can remove it in Settings)."
+        alert.addButton(withTitle: "Install and Split")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        job.isSplittingStems = true
+        job.stemError = nil
+        job.stemProgress = nil
+        job.stemStatus = "Installing the stem engine…"
+        job.stemTask = Task {
+            await engine.installAndWait()
+            job.stemTask = nil
+            job.isSplittingStems = false
+            if engine.isReady {
+                self.enqueueStems(job)
+            } else if case .failed(let message) = engine.status {
+                job.stemError = "Couldn't install the stem engine: \(message)"
+            }
+            self.revision &+= 1
+        }
+    }
+
+    private func enqueueStems(_ job: DownloadJob) {
+        guard job.canSplitStems, !stemQueue.contains(where: { $0 === job }) else { return }
+        guard tools.ffmpeg != nil else {
+            job.stemError = "ffmpeg isn't installed — see Settings › Tools."
+            return
+        }
+        job.isSplittingStems = true
+        job.stemError = nil
+        job.stemProgress = nil
+        job.stemStatus = "Waiting…"
+        stemQueue.append(job)
+        revision &+= 1
+        pumpStems()
+    }
+
+    /// One song at a time: separation uses every CPU core.
+    private func pumpStems() {
+        guard !stemWorkerBusy, !stemQueue.isEmpty else { return }
+        let job = stemQueue.removeFirst()
+        stemWorkerBusy = true
+        job.stemTask = Task {
+            await self.runStems(job)
+            job.stemTask = nil
+            job.isSplittingStems = false
+            self.stemWorkerBusy = false
+            self.revision &+= 1
+            self.pumpStems()
+        }
+    }
+
+    private func cancelStems(_ job: DownloadJob) {
+        if let task = job.stemTask {
+            task.cancel()
+        } else {
+            stemQueue.removeAll { $0 === job }
+            job.isSplittingStems = false
+            job.stemStatus = ""
+            revision &+= 1
+        }
+    }
+
+    private func runStems(_ job: DownloadJob) async {
+        guard let ffmpeg = tools.ffmpeg else {
+            job.stemError = "ffmpeg isn't installed — see Settings › Tools."
+            return
+        }
+        let files = job.audioFiles
+        let options = StemSeparator.Options(
+            format: settings.format, mp3Quality: settings.mp3Quality,
+            includeInstrumental: settings.stemsInstrumental, ffmpeg: ffmpeg)
+        var folders: [URL] = []
+        do {
+            for (index, file) in files.enumerated() {
+                let prefix = files.count > 1 ? "Song \(index + 1) of \(files.count) · " : ""
+                let share = 1 / Double(files.count)
+                let base = Double(index) * share
+                let folder = try await StemSeparator.separate(
+                    file, options: options,
+                    onProgress: { fraction, note in
+                        await MainActor.run {
+                            job.stemProgress = fraction.map { base + $0 * share }
+                            job.stemStatus = prefix + note
+                        }
+                    },
+                    onLog: { line in await MainActor.run { job.appendLog(line) } })
+                folders.append(folder)
+            }
+            job.stemFolders = folders
+            job.stemStatus = "Stems saved"
+        } catch {
+            job.stemFolders = folders
+            if error is CancellationError || Task.isCancelled {
+                job.stemStatus = ""
+            } else {
+                job.stemError = error.localizedDescription
+                job.appendLog("Stem separation failed: \(error.localizedDescription)")
+            }
+        }
+        job.stemProgress = nil
+    }
+
+    private func presentAlert(_ title: String, _ text: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = text
+        alert.runModal()
     }
 
     // MARK: yt-dlp
@@ -343,6 +486,12 @@ final class DownloadManager: ObservableObject {
 extension DownloadJob {
     func revealInFinder() {
         let existing = outputFiles.filter { FileManager.default.fileExists(atPath: $0.path) }
+        guard !existing.isEmpty else { return }
+        NSWorkspace.shared.activateFileViewerSelecting(existing)
+    }
+
+    func revealStems() {
+        let existing = stemFolders.filter { FileManager.default.fileExists(atPath: $0.path) }
         guard !existing.isEmpty else { return }
         NSWorkspace.shared.activateFileViewerSelecting(existing)
     }

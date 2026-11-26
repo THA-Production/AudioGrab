@@ -18,6 +18,14 @@ Spotify and Apple Music streams are DRM-protected, so AudioGrab never downloads 
 
 The RapidAPI "YouTube MP3" API, the Apify Instagram actors and the hosted TikTok-Downloader-API are third-party web services. They need API keys, most of them cost money per request, and they break or disappear without warning. Most of them run yt-dlp on their own servers anyway. AudioGrab runs yt-dlp on your Mac instead, so it's free, private, has no rate limits, and can be fixed by updating yt-dlp (the app can do that for you).
 
+## Stem separation (optional)
+
+Split any downloaded song into **Vocals, Drums, Bass and Other**, plus an instrumental, using [Demucs](https://github.com/facebookresearch/demucs) running locally on your Mac. Click the stems button on a finished download, or turn on **Settings › General › Stem separation** to split every download automatically.
+
+- Needs Apple Silicon. The first time you use it, AudioGrab downloads the engine (about 600 MB: Python, PyTorch and the model) into `~/Library/Application Support/AudioGrab/stems`. Nothing is installed system-wide, and **Settings › General** can remove it again.
+- Stems are saved in a `Song (Stems)` folder next to the song, in the format chosen under Output (Original format uses FLAC, since stems have no original).
+- A 4-minute song takes roughly a minute or two. Only one song is split at a time.
+
 ## Requirements
 
 - macOS 13 Ventura or newer (Apple Silicon or Intel)

@@ -62,10 +62,32 @@ final class DownloadJob: ObservableObject, Identifiable {
     @Published var outputFiles: [URL] = []
     @Published private(set) var log: [String] = []
 
+    // Stem separation happens after the download, as a second step on the same row.
+    @Published var isSplittingStems = false
+    @Published var stemStatus = ""
+    @Published var stemProgress: Double?
+    @Published var stemError: String?
+    @Published var stemFolders: [URL] = []
+
     var task: Task<Void, Never>?
+    var stemTask: Task<Void, Never>?
     var onStateChange: (() -> Void)?
 
-    var isRunning: Bool { task != nil }
+    /// True while the download itself is in progress (stem splitting doesn't count).
+    var isDownloading: Bool { task != nil }
+    var isRunning: Bool { task != nil || isSplittingStems }
+
+    var canSplitStems: Bool {
+        (state == .finished || state == .skipped) && !isSplittingStems && !audioFiles.isEmpty
+    }
+
+    /// The downloaded files that stems can be made from.
+    var audioFiles: [URL] {
+        let allowed: Set<String> = ["mp3", "m4a", "aac", "opus", "ogg", "flac", "wav", "webm", "mka"]
+        return outputFiles.filter {
+            allowed.contains($0.pathExtension.lowercased()) && FileManager.default.fileExists(atPath: $0.path)
+        }
+    }
 
     init(link: URL, platform: Platform) {
         self.platform = platform
@@ -96,6 +118,8 @@ final class DownloadJob: ObservableObject, Identifiable {
         detail = ""
         matchedTitle = nil
         outputFiles = []
+        stemError = nil
+        stemFolders = []
         state = .queued
     }
 

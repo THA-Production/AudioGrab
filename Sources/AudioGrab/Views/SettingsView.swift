@@ -60,6 +60,8 @@ private struct GeneralSettings: View {
                     .onChange(of: settings.maxConcurrent) { _ in manager.schedule() }
             }
 
+            StemSettingsSection()
+
             Section("App updates") {
                 Toggle("Check for AudioGrab updates automatically", isOn: $settings.autoCheckAppUpdates)
                 HStack {
@@ -72,6 +74,74 @@ private struct GeneralSettings: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+private struct StemSettingsSection: View {
+    @EnvironmentObject private var settings: AppSettings
+    @StateObject private var engine = StemEngine.shared
+
+    var body: some View {
+        Section {
+            LabeledContent("Engine") { engineStatus }
+
+            Toggle("Split every download into stems automatically", isOn: $settings.stemsAfterDownload)
+                .disabled(!engine.isReady)
+            Toggle("Also save an instrumental (everything except vocals)", isOn: $settings.stemsInstrumental)
+                .disabled(!engine.isReady)
+        } header: {
+            Text("Stem separation")
+        } footer: {
+            Text("Splits a song into Vocals, Drums, Bass and Other with Demucs, an open-source AI model that runs on your Mac. Use the stems button on a finished download, or turn on automatic splitting. A 4-minute song takes roughly a minute or two on Apple Silicon. Stems are saved in a “(Stems)” folder next to the song, in the format chosen above.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private var engineStatus: some View {
+        switch engine.status {
+        case .unsupported:
+            Label("Needs a Mac with Apple Silicon", systemImage: "xmark.circle.fill")
+                .foregroundStyle(.secondary)
+        case .notInstalled:
+            HStack {
+                Text("Not installed").foregroundStyle(.secondary)
+                Button("Install (about 600 MB)") { engine.install() }
+            }
+        case .installing(let step, let detail):
+            VStack(alignment: .trailing, spacing: 4) {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(step)
+                    Button("Cancel") { engine.cancelInstall() }
+                }
+                if !detail.isEmpty {
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+        case .ready:
+            HStack {
+                Label(engine.diskUsage.map { "Installed · \($0)" } ?? "Installed", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                Button("Remove") { engine.remove() }
+            }
+        case .failed(let message):
+            VStack(alignment: .trailing, spacing: 4) {
+                Label("Install failed", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red)
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(3)
+                    .textSelection(.enabled)
+                Button("Try Again") { engine.install() }
+            }
+        }
     }
 }
 
