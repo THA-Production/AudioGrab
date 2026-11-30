@@ -275,7 +275,7 @@ final class DownloadManager: ObservableObject {
         job.progress = nil
         job.detail = note
         job.state = .finished
-        if settings.stemsAfterDownload, StemEngine.shared.isReady { enqueueStems(job) }
+        if settings.stemsEnabled, settings.stemsAfterDownload, StemEngine.shared.isReady { enqueueStems(job) }
     }
 
     // MARK: Stem separation
@@ -285,7 +285,7 @@ final class DownloadManager: ObservableObject {
 
     /// The "Split into stems" button. Offers to install the engine first if it isn't there yet.
     func requestStems(_ job: DownloadJob) {
-        guard job.canSplitStems else { return }
+        guard settings.stemsEnabled, job.canSplitStems else { return }
         let engine = StemEngine.shared
         if engine.isReady {
             enqueueStems(job)
@@ -341,6 +341,13 @@ final class DownloadManager: ObservableObject {
 
     /// One song at a time: separation uses every CPU core.
     private func pumpStems() {
+        guard settings.stemsEnabled else {
+            // Switched off: drop whatever was waiting (a split already running finishes or can be cancelled).
+            for job in stemQueue { job.isSplittingStems = false; job.stemStatus = "" }
+            stemQueue.removeAll()
+            revision &+= 1
+            return
+        }
         guard !stemWorkerBusy, !stemQueue.isEmpty else { return }
         let job = stemQueue.removeFirst()
         stemWorkerBusy = true

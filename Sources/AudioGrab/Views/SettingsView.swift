@@ -83,16 +83,22 @@ private struct StemSettingsSection: View {
 
     var body: some View {
         Section {
-            LabeledContent("Engine") { engineStatus }
+            Toggle("Enable stem separation", isOn: $settings.stemsEnabled)
 
-            Toggle("Split every download into stems automatically", isOn: $settings.stemsAfterDownload)
-                .disabled(!engine.isReady)
-            Toggle("Also save an instrumental (everything except vocals)", isOn: $settings.stemsInstrumental)
-                .disabled(!engine.isReady)
+            if settings.stemsEnabled {
+                LabeledContent("Engine") { engineStatus }
+
+                Toggle("Split every download into stems automatically", isOn: $settings.stemsAfterDownload)
+                    .disabled(!engine.isReady)
+                Toggle("Also save an instrumental (everything except vocals)", isOn: $settings.stemsInstrumental)
+                    .disabled(!engine.isReady)
+            }
         } header: {
             Text("Stem separation")
         } footer: {
-            Text("Splits a song into Vocals, Drums, Bass and Other with Demucs, an open-source AI model that runs on your Mac. Use the stems button on a finished download, or turn on automatic splitting. A 4-minute song takes roughly a minute or two on Apple Silicon. Stems are saved in a “(Stems)” folder next to the song, in the format chosen above.")
+            Text(settings.stemsEnabled
+                 ? "Splits a song into Vocals, Drums, Bass and Other with Demucs, an open-source AI model that runs on your Mac. Use the stems button on a finished download, or turn on automatic splitting. A 4-minute song takes roughly a minute or two on Apple Silicon. Stems are saved in a “(Stems)” folder next to the song, in the format chosen above."
+                 : "Stem separation is off: the stems button is hidden and nothing is split. An installed engine stays on your Mac, so turning this back on is instant.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

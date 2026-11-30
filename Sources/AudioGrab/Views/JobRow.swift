@@ -4,6 +4,7 @@ import SwiftUI
 struct JobRow: View {
     @ObservedObject var job: DownloadJob
     @EnvironmentObject private var manager: DownloadManager
+    @EnvironmentObject private var settings: AppSettings
     @State private var showingLog = false
 
     var body: some View {
@@ -115,7 +116,7 @@ struct JobRow: View {
                 if job.isSplittingStems {
                     iconButton("xmark.circle", help: "Cancel stem splitting") { manager.cancel(job) }
                 } else {
-                    if job.canSplitStems {
+                    if job.canSplitStems && settings.stemsEnabled {
                         iconButton("waveform.path.badge.plus",
                                    help: job.stemFolders.isEmpty ? "Split into stems (vocals, drums, bass, other)" : "Split into stems again") {
                             manager.requestStems(job)
@@ -157,13 +158,13 @@ struct JobRow: View {
             Button("Show in Finder") { job.revealInFinder() }
             Divider()
         }
-        if job.canSplitStems {
+        if job.canSplitStems && settings.stemsEnabled {
             Button("Split into Stems") { manager.requestStems(job) }
         }
         if !job.stemFolders.isEmpty {
             Button("Show Stems in Finder") { job.revealStems() }
         }
-        if job.canSplitStems || !job.stemFolders.isEmpty { Divider() }
+        if (job.canSplitStems && settings.stemsEnabled) || !job.stemFolders.isEmpty { Divider() }
         Button("Copy Link") {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(job.sourceURL.absoluteString, forType: .string)
