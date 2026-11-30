@@ -162,6 +162,11 @@ struct ContentView: View {
                     .foregroundStyle(.orange)
             }
             Spacer()
+            Toggle("Stems", isOn: $settings.stemsEnabled)
+                .toggleStyle(.switch)
+                .help(settings.stemsEnabled
+                      ? "Stem separation is on: finished downloads can be split into vocals, drums, bass and other. Click to turn it off."
+                      : "Stem separation is off. Click to turn it on.")
             if manager.hasRunningJobs {
                 Button("Cancel All") { manager.cancelAll() }
             }
