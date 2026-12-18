@@ -16,6 +16,7 @@ private enum DownloadError: LocalizedError {
 @MainActor
 private final class OutputCollector {
     var files: [URL] = []
+    var started: [URL] = []
     var lastError: String?
 }
 
@@ -148,6 +149,7 @@ final class DownloadManager: ObservableObject {
                     expand(job, into: collection)
                 }
             case .link(let url):
+                try Self.checkInstagram(url, platform: job.platform)
                 try await downloadDirect(job, url: url)
             case .track(let track):
                 try await downloadMatched(job, track: track)
@@ -183,6 +185,11 @@ final class DownloadManager: ObservableObject {
 
         var template = settings.filenameTemplate.trimmingCharacters(in: .whitespacesAndNewlines)
         if template.isEmpty { template = AppSettings.defaultTemplate }
+        if job.platform == .instagram && template == AppSettings.defaultTemplate {
+            // Instagram titles are mostly "Video by <account>", so two reels from one account would
+            // share a name and the second would be skipped as "already downloaded". Add the post ID.
+            template = "%(title).100B [%(id)s].%(ext)s"
+        }
         if !template.contains("%(ext)") { template += ".%(ext)s" }
 
         let request = YTDLPRequest(
@@ -191,14 +198,53 @@ final class DownloadManager: ObservableObject {
             outputTemplate: template,
             allowPlaylists: settings.downloadPlaylists,
             embedThumbnail: settings.embedThumbnail && settings.format.supportsEmbeddedArtwork)
+        let startedAt = Date()
         let result = try await runYTDLP(request, for: job, matching: false)
 
         guard !result.files.isEmpty else {
+            discardLeftovers(result.started, since: startedAt, job: job)
             throw DownloadError.failed(result.errorMessage ?? "yt-dlp didn't produce a file (exit code \(result.status)).")
         }
         var note = result.files.count == 1 ? result.files[0].lastPathComponent : "\(result.files.count) files saved"
         if result.status != 0 { note += " · some items failed" }
         finish(job, files: result.files, note: note)
+    }
+
+    /// Instagram's "sound" pages and profiles can't be downloaded: say what to do instead.
+    private static func checkInstagram(_ url: URL, platform: Platform) throws {
+        guard platform == .instagram else { return }
+        switch Platform.instagramKind(of: url) {
+        case .soundPage:
+            throw DownloadError.failed("Instagram's sound pages can't be downloaded directly. Open the sound, tap a reel that uses it, copy that reel's link and paste it here.")
+        case .profile:
+            throw DownloadError.failed("This is an Instagram profile, not a post. Paste the link of a reel or post (or a story) to save its audio.")
+        case .post, .story:
+            break
+        }
+    }
+
+    /// Removes files a failed download left behind (such as the video of a silent post).
+    private func discardLeftovers(_ files: [URL], since startedAt: Date, job: DownloadJob) {
+        let fileManager = FileManager.default
+        var doomed: [URL] = []
+        for file in files {
+            let base = file.deletingPathExtension()
+            doomed.append(file)
+            doomed.append(URL(fileURLWithPath: file.path + ".part"))
+            doomed.append(URL(fileURLWithPath: file.path + ".ytdl"))
+            for ext in ["jpg", "jpeg", "png", "webp"] { doomed.append(base.appendingPathExtension(ext)) }
+        }
+        for file in doomed where fileManager.fileExists(atPath: file.path) {
+            // Only what this download created: never a file that was already in the folder.
+            let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            guard modified >= startedAt.addingTimeInterval(-2) else { continue }
+            do {
+                try fileManager.removeItem(at: file)
+                job.appendLog("Removed leftover file: \(file.lastPathComponent)")
+            } catch {
+                job.appendLog("Couldn't remove \(file.lastPathComponent): \(error.localizedDescription)")
+            }
+        }
     }
 
     /// Spotify / Apple Music: find the song on YouTube, download it, then tag it properly.
@@ -443,7 +489,7 @@ final class DownloadManager: ObservableObject {
                                       matching: matching, directory: directory)
             }
         }
-        return YTDLPResult(status: status, files: collector.files, errorMessage: collector.lastError)
+        return YTDLPResult(status: status, files: collector.files, errorMessage: collector.lastError, started: collector.started)
     }
 
     private static func apply(
@@ -472,11 +518,14 @@ final class DownloadManager: ObservableObject {
         case .file(let path):
             let url = path.hasPrefix("/") ? URL(fileURLWithPath: path) : directory.appendingPathComponent(path)
             collector.files.append(url)
+        case .destination(let path):
+            collector.started.append(path.hasPrefix("/") ? URL(fileURLWithPath: path) : directory.appendingPathComponent(path))
         case .error(let message):
             collector.lastError = message
             job.appendLog(line)
         case .other(let text):
             if !text.isEmpty { job.appendLog(text) }
+
         }
     }
 

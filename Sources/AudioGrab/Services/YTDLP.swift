@@ -16,6 +16,8 @@ struct YTDLPResult {
     var status: Int32
     var files: [URL]
     var errorMessage: String?
+    /// Files yt-dlp began writing (for example the video of a post whose audio couldn't be extracted).
+    var started: [URL] = []
 }
 
 /// What a single line of yt-dlp output means for the UI.
@@ -24,6 +26,7 @@ enum YTDLPEvent {
     case postprocessing(String)
     case title(String)
     case file(String)
+    case destination(String)
     case error(String)
     case other(String)
 }
@@ -41,6 +44,7 @@ enum YTDLP {
     private static let postMarker = "AGPOST "
     private static let titleMarker = "AGTITLE "
     private static let fileMarker = "AGFILE "
+    private static let destMarker = "AGDEST "
 
     static func arguments(for request: YTDLPRequest, options: Options) -> [String] {
         var args: [String] = [
@@ -54,6 +58,7 @@ enum YTDLP {
             "--progress-template", "postprocess:\(postMarker)%(progress.postprocessor)s",
             "--print", "before_dl:\(titleMarker)%(title)s",
             "--print", "after_move:\(fileMarker)%(filepath)s",
+            "--print", "before_dl:\(destMarker)%(filename)s",
             "--extract-audio",
             "--audio-format", options.format.ytdlpFormat,
             "--audio-quality", options.format == .mp3 ? options.mp3Quality.ytdlpValue : "0",
@@ -101,6 +106,7 @@ enum YTDLP {
         if line.hasPrefix(postMarker) { return .postprocessing(String(line.dropFirst(postMarker.count))) }
         if line.hasPrefix(titleMarker) { return .title(String(line.dropFirst(titleMarker.count))) }
         if line.hasPrefix(fileMarker) { return .file(String(line.dropFirst(fileMarker.count))) }
+        if line.hasPrefix(destMarker) { return .destination(String(line.dropFirst(destMarker.count))) }
         if line.hasPrefix("ERROR:") { return .error(friendlyError(line)) }
         return .other(line)
     }
@@ -127,6 +133,13 @@ enum YTDLP {
             }
         }
         let lower = message.lowercased()
+        if lower.contains("unable to obtain file audio codec") || lower.contains("does not contain any stream") {
+            return "This post has no audio track (it's a silent video), so there's nothing to save."
+        }
+        if lower.contains("empty media response") || lower.contains("logged-in") || lower.contains("logged in")
+            || lower.contains("private") || lower.contains("restricted") {
+            return message + " — You may need to be signed in: Settings › Accounts › Use cookies from your browser."
+        }
         if lower.contains("sign in") || lower.contains("login") || lower.contains("log in")
             || lower.contains("cookies") || lower.contains("rate-limit") || lower.contains("not a bot") {
             message += " — Try Settings › Accounts › Use cookies from your browser."

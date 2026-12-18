@@ -50,6 +50,22 @@ enum Platform: String, CaseIterable, Identifiable, Sendable {
     /// details from the link and downloads the matching audio from YouTube instead.
     var needsMatching: Bool { self == .spotify || self == .appleMusic }
 
+    /// What kind of Instagram page a link points to. Only posts, reels and stories carry audio
+    /// AudioGrab can save; Instagram's "sound" pages and profiles aren't downloadable.
+    enum InstagramKind: Sendable { case post, story, soundPage, profile }
+
+    static func instagramKind(of url: URL) -> InstagramKind {
+        let parts = url.path.lowercased().split(separator: "/").map(String.init)
+        if parts.contains("audio") { return .soundPage }            // /reels/audio/<id>/, /explore/audio/<id>/
+        guard let first = parts.first else { return .profile }
+        if ["p", "reel", "reels", "tv"].contains(first) { return parts.count >= 2 ? .post : .profile }
+        if first == "stories" { return parts.count >= 3 ? .story : .profile }
+        if first == "share", parts.count >= 2 { return .post }       // instagram.com/share/reel/<id>
+        // /<username>/reel/<id>/ and /<username>/p/<id>/ are also valid post links.
+        if parts.count >= 3, ["p", "reel", "tv"].contains(parts[1]) { return .post }
+        return .profile
+    }
+
     static func detect(_ url: URL) -> Platform {
         guard let host = url.host?.lowercased() else { return .other }
         func matches(_ domains: String...) -> Bool {

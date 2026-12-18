@@ -18,6 +18,12 @@ Spotify and Apple Music streams are DRM-protected, so AudioGrab never downloads 
 
 The RapidAPI "YouTube MP3" API, the Apify Instagram actors and the hosted TikTok-Downloader-API are third-party web services. They need API keys, most of them cost money per request, and they break or disappear without warning. Most of them run yt-dlp on their own servers anyway. AudioGrab runs yt-dlp on your Mac instead, so it's free, private, has no rate limits, and can be fixed by updating yt-dlp (the app can do that for you).
 
+## Instagram audio
+
+Paste the link of a **reel, post or story** and AudioGrab saves its audio (Instagram often needs you signed in: Settings › Accounts › *Use cookies from your browser*). Files are named `<title> [<post id>]`, so two reels from the same account never overwrite each other. Posts without any sound get a clear message instead of an error, and any leftover video is cleaned up.
+
+Instagram's own **sound pages** (`instagram.com/reels/audio/…`) and profiles can't be downloaded: open the sound, tap a reel that uses it and paste that reel's link.
+
 ## Stem separation (optional)
 
 Split any downloaded song into **Vocals, Drums, Bass and Other**, plus an instrumental, using [Demucs](https://github.com/facebookresearch/demucs) running locally on your Mac. Click the stems button on a finished download, or turn on **Settings › General › Stem separation** to split every download automatically.
