@@ -22,7 +22,7 @@ The RapidAPI "YouTube MP3" API, the Apify Instagram actors and the hosted TikTok
 
 Paste the link of a **reel, post or story** and AudioGrab saves its audio (Instagram often needs you signed in: Settings › Accounts › *Use cookies from your browser*). Files are named `<title> [<post id>]`, so two reels from the same account never overwrite each other. Posts without any sound get a clear message instead of an error, and any leftover video is cleaned up.
 
-Instagram's own **sound pages** (`instagram.com/reels/audio/…`) need a login, so AudioGrab can't read them. Paste the link anyway and click **Search by song name**: type what the page shows and AudioGrab finds the full song on YouTube and tags it (or paste the link of a reel that uses the sound). Profiles aren't supported.
+Instagram **sound pages** (`instagram.com/reels/audio/…`) work too: AudioGrab opens the page in a private, logged-out browser view (no account, nothing stored), reads the audio file Instagram's own player loads, and saves it. Instagram only shows some sounds to logged-out visitors, and what it shows is the sound's stored clip (often 10–100 seconds), not a full song. When a sound isn't available, click **Search by song name**: type what the page shows and AudioGrab finds the full song on YouTube and tags it (or paste the link of a reel that uses the sound). Profiles aren't supported.
 
 ## Stem separation (optional)
 

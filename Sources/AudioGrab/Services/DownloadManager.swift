@@ -257,9 +257,12 @@ final class DownloadManager: ObservableObject {
                     expand(job, into: collection)
                 }
             case .link(let url):
-                if job.platform == .instagram, Platform.instagramKind(of: url) == .soundPage { job.needsSongName = true }
-                try Self.checkInstagram(url, platform: job.platform)
-                try await downloadDirect(job, url: url)
+                if job.platform == .instagram, Platform.instagramKind(of: url) == .soundPage {
+                    try await downloadInstagramSound(job, page: url)
+                } else {
+                    try Self.checkInstagram(url, platform: job.platform)
+                    try await downloadDirect(job, url: url)
+                }
             case .track(let track):
                 try await downloadMatched(job, track: track)
             }
@@ -317,6 +320,49 @@ final class DownloadManager: ObservableObject {
         var note = result.files.count == 1 ? result.files[0].lastPathComponent : "\(result.files.count) files saved"
         if result.status != 0 { note += " · some items failed" }
         finish(job, files: result.files, note: note)
+    }
+
+    /// An Instagram sound page: read the audio file the page's own player loads, then save it.
+    private func downloadInstagramSound(_ job: DownloadJob, page: URL) async throws {
+        job.state = .resolving
+        job.detail = "Opening the sound page…"
+        let sound = await InstagramSoundResolver.resolve(page)
+        try Task.checkCancellation()
+        guard let sound else {
+            job.needsSongName = true
+            throw DownloadError.failed("Instagram doesn't show this sound to visitors who aren't logged in, so AudioGrab can't get it. Click “Search by song name” and type the song shown on the page, or paste the link of a reel that uses the sound.")
+        }
+
+        let soundID = page.path.split(separator: "/").last.map(String.init) ?? "sound"
+        let baseName = FileNamer.sanitize(sound.account.map { "\($0) - Original audio [\(soundID)]" } ?? "Instagram audio [\(soundID)]")
+        job.title = baseName
+        job.subtitle = "Instagram sound"
+        job.appendLog("Sound file: \(sound.mediaURL.host ?? "") (\(sound.duration.map { String(Int($0)) + "s" } ?? "length unknown"))")
+
+        job.state = .downloading
+        job.detail = "Starting…"
+        let directory = settings.outputFolder
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let request = YTDLPRequest(
+            target: sound.mediaURL.absoluteString,
+            outputDirectory: directory,
+            outputTemplate: FileNamer.escapeTemplate(baseName) + ".%(ext)s",
+            allowPlaylists: false,
+            embedThumbnail: false)
+        let startedAt = Date()
+        let result = try await runYTDLP(request, for: job, matching: true) // matching: keep our own title
+        guard let file = result.files.first else {
+            discardLeftovers(result.started, since: startedAt, job: job)
+            throw DownloadError.failed(result.errorMessage ?? "yt-dlp didn't produce a file (exit code \(result.status)).")
+        }
+
+        if let ffmpeg = tools.ffmpeg {
+            let info = TrackInfo(title: sound.account == nil ? "Instagram audio" : "Original audio",
+                                 artists: sound.account.map { [$0] } ?? [])
+            _ = await Tagger.apply(info, to: file, ffmpeg: ffmpeg, artwork: nil)
+        }
+        let length = sound.duration.map { " · \(Self.formatDuration($0))" } ?? ""
+        finish(job, files: [file], note: "Instagram sound\(length)")
     }
 
     /// Instagram's "sound" pages and profiles can't be downloaded: say what to do instead.
