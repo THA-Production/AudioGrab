@@ -12,6 +12,8 @@ struct TrackInfo: Hashable, Sendable {
     var durationSeconds: Double?
     var artworkURL: URL?
     var spotifyID: String?
+    /// True when the "title" is whatever the user typed (e.g. "mwira paris"), with no known artist or length.
+    var isFreeText = false
 
     var artistLine: String { artists.joined(separator: ", ") }
 

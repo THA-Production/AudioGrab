@@ -27,6 +27,10 @@ enum YouTubeMatcher {
 
     /// Several phrasings: the plain "Artist Title" search is the one that finds official uploads.
     static func queries(for track: TrackInfo) -> [String] {
+        if track.isFreeText {
+            let text = track.title
+            return [text, "\(text) official audio", "\(text) topic"]
+        }
         let title = stripExtras(track.title)
         guard let artist = track.artists.first, !artist.isEmpty else { return [title] }
         return [
@@ -117,7 +121,8 @@ enum YouTubeMatcher {
 
     /// Accepted candidates, best first. Anything that doesn't plausibly match the track is dropped.
     static func rank(_ candidates: [Candidate], for track: TrackInfo) -> [Match] {
-        let titleTokens = tokens(stripExtras(track.title))
+        let free = track.isFreeText
+        let titleTokens = free ? tokens(track.title) : tokens(stripExtras(track.title))
         guard !titleTokens.isEmpty else { return [] }
         let artistPhrases = track.artists.map { tokens($0).joined(separator: " ") }.filter { !$0.isEmpty }
         let trackText = " " + tokens([track.title, track.album ?? ""].joined(separator: " ")).joined(separator: " ") + " "
@@ -125,11 +130,14 @@ enum YouTubeMatcher {
         var matches: [Match] = []
         for candidate in candidates {
             let candidateTitleTokens = Set(tokens(candidate.title))
-            // The song's name has to appear in the video's title.
-            guard titleTokens.allSatisfy({ candidateTitleTokens.contains($0) }) else { continue }
+            // The song's name has to appear in the video's title. For typed text we don't know which
+            // words are the artist, so every word may come from the title or the channel name.
+            let searchable = free ? candidateTitleTokens.union(tokens(candidate.channel)) : candidateTitleTokens
+            guard titleTokens.allSatisfy({ searchable.contains($0) }) else { continue }
 
             var score = 40.0
             var reasons = ["title"]
+            if free { score += 30; reasons.append("all words") }
 
             let channelTokens = tokens(candidate.channel)
             let haystack = " " + (channelTokens + tokens(candidate.title)).joined(separator: " ") + " "
@@ -137,6 +145,10 @@ enum YouTubeMatcher {
             if artistFound { score += 30; reasons.append("artist") }
 
             let channelText = " " + channelTokens.joined(separator: " ") + " "
+            // Typed searches: a channel whose name is part of what was typed is probably the artist's.
+            if free, !channelTokens.isEmpty, channelTokens.allSatisfy({ titleTokens.contains($0) }) {
+                score += 15; reasons.append("channel named in search")
+            }
             if candidate.channel.lowercased().hasSuffix("- topic") {
                 score += 35; reasons.append("official Topic channel")
             }
@@ -165,6 +177,8 @@ enum YouTubeMatcher {
             }
 
             let candidateText = " " + tokens(candidate.title + " " + candidate.channel).joined(separator: " ") + " "
+            // For an audio download, the "official audio" upload beats the music video (which often has an intro).
+            if candidateText.contains(" audio "), !trackText.contains(" audio ") { score += 10; reasons.append("audio upload") }
             for word in wrongVersionWords {
                 let phrase = " " + tokens(word).joined(separator: " ") + " "
                 if candidateText.contains(phrase), !trackText.contains(phrase) {
@@ -192,6 +206,37 @@ enum YouTubeMatcher {
             if $0.score != $1.score { return $0.score > $1.score }
             return $0.candidate.position < $1.candidate.position
         }
+    }
+
+    // MARK: Naming a match
+
+    /// A clean "title" and "artist" for a video the user searched for by name.
+    static func describe(_ candidate: Candidate) -> (title: String, artist: String) {
+        var title = candidate.title.components(separatedBy: " | ").first ?? candidate.title
+        // Drop "(Official Video)", "[Lyrics]" and similar tags, but keep things like "(feat. X)".
+        let noise = ["official", "lyric", "lyrics", "audio", "video", "music", "visualizer", "visualiser", "4k", "hd", "mv", "clip"]
+        for pair in [("(", ")"), ("[", "]")] {
+            var searchFrom = title.startIndex
+            while let open = title[searchFrom...].firstIndex(of: Character(pair.0)),
+                  let close = title[open...].firstIndex(of: Character(pair.1)) {
+                let inside = tokens(String(title[title.index(after: open)..<close]))
+                if !inside.isEmpty, inside.allSatisfy({ noise.contains($0) }) {
+                    title.removeSubrange(open...close)
+                    searchFrom = title.startIndex
+                } else {
+                    searchFrom = title.index(after: close)
+                }
+            }
+        }
+        title = title.trimmingCharacters(in: .whitespaces)
+        var artist = candidate.channel.replacingOccurrences(of: " - Topic", with: "").trimmingCharacters(in: .whitespaces)
+        // "Artist - Song": the usual way uploads are titled.
+        if let dash = title.range(of: " - ") {
+            let left = String(title[..<dash.lowerBound]).trimmingCharacters(in: .whitespaces)
+            let right = String(title[dash.upperBound...]).trimmingCharacters(in: .whitespaces)
+            if !left.isEmpty, !right.isEmpty { artist = left; title = right }
+        }
+        return (title.isEmpty ? candidate.title : title, artist)
     }
 
     // MARK: Text helpers

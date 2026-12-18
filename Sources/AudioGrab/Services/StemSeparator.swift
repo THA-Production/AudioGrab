@@ -27,16 +27,29 @@ enum StemSeparator {
         var format: AudioFormat
         var mp3Quality: MP3Quality
         var includeInstrumental: Bool
+        /// Put the original song inside the stems folder, next to the stems.
+        var moveOriginal: Bool
+        /// Copy the original into the stems folder instead of moving it (for files the user dropped in).
+        var copyInsteadOfMove = false
+        /// Where the "(Stems)" folder goes. Default: next to the original.
+        var outputParent: URL?
         var ffmpeg: URL
     }
 
-    /// Returns the folder the stems were written to (next to the original file).
+    struct Result: Sendable {
+        /// The folder holding the stems (and, when asked, the original song).
+        var folder: URL
+        /// Where the original song is now (it moves when `moveOriginal` is on).
+        var original: URL
+    }
+
+    /// Writes the stems to a "<song> (Stems)" folder next to the original file.
     static func separate(
         _ input: URL,
         options: Options,
         onProgress: @escaping @Sendable (_ fraction: Double?, _ note: String) async -> Void,
         onLog: @escaping @Sendable (String) async -> Void
-    ) async throws -> URL {
+    ) async throws -> Result {
         let fileManager = FileManager.default
         guard fileManager.fileExists(atPath: input.path) else {
             throw StemError.message("The audio file is missing: \(input.lastPathComponent)")
@@ -80,8 +93,12 @@ enum StemSeparator {
         }
 
         // 2. Convert to the user's format, into a folder beside the song.
-        let output = input.deletingLastPathComponent()
-            .appendingPathComponent(FileNamer.sanitize("\(baseName) (Stems)"), isDirectory: true)
+        // Splitting a song again: its original is already inside its stems folder, so reuse that folder.
+        let folderName = FileNamer.sanitize("\(baseName) (Stems)")
+        let parent = options.outputParent ?? input.deletingLastPathComponent()
+        let output = parent.lastPathComponent == folderName
+            ? parent
+            : parent.appendingPathComponent(folderName, isDirectory: true)
         try fileManager.createDirectory(at: output, withIntermediateDirectories: true)
 
         var jobs: [(label: String, inputs: [URL])] = Stem.allCases.map {
@@ -97,8 +114,32 @@ enum StemSeparator {
             let destination = output.appendingPathComponent(job.label).appendingPathExtension(fileExtension(for: options.format))
             try await convert(job.inputs, to: destination, title: "\(baseName) (\(job.label))", album: baseName, options: options, onLog: onLog)
         }
+
+        // Only once every stem is saved: a failed or cancelled split never moves the original.
+        var original = input
+        if options.moveOriginal, input.deletingLastPathComponent().standardizedFileURL != output.standardizedFileURL {
+            let destination = output.appendingPathComponent(input.lastPathComponent)
+            if fileManager.fileExists(atPath: destination.path) {
+                await onLog("Left the original where it was: \(destination.lastPathComponent) already exists in the stems folder.")
+            } else if options.copyInsteadOfMove {
+                do {
+                    try fileManager.copyItem(at: input, to: destination)
+                    await onLog("Copied the original into \(output.lastPathComponent)")
+                } catch {
+                    await onLog("Couldn't copy the original into the stems folder: \(error.localizedDescription)")
+                }
+            } else {
+                do {
+                    try fileManager.moveItem(at: input, to: destination)
+                    original = destination
+                    await onLog("Moved the original into \(output.lastPathComponent)")
+                } catch {
+                    await onLog("Couldn't move the original into the stems folder: \(error.localizedDescription)")
+                }
+            }
+        }
         await onProgress(1, "Done")
-        return output
+        return Result(folder: output, original: original)
     }
 
     // MARK: Helpers

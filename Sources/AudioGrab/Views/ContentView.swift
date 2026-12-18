@@ -45,7 +45,7 @@ struct ContentView: View {
                     .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 3, dash: [10, 6]))
                     .background(RoundedRectangle(cornerRadius: 12).fill(Color.accentColor.opacity(0.08)))
                     .overlay {
-                        Label("Drop links to download", systemImage: "arrow.down.circle.fill")
+                        Label("Drop links to download, or songs to split into stems", systemImage: "arrow.down.circle.fill")
                             .font(.title2.weight(.semibold))
                             .foregroundStyle(Color.accentColor)
                     }
@@ -68,7 +68,7 @@ struct ContentView: View {
                 PlatformIcon(platform: detectedPlatform, size: 28)
                     .animation(.easeInOut(duration: 0.15), value: detectedPlatform)
 
-                TextField("Paste a YouTube, TikTok, Instagram, Spotify or Apple Music link…",
+                TextField("Paste a YouTube, TikTok, Instagram, Spotify or Apple Music link, or type a song name…",
                           text: $input, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(.system(size: 14))
@@ -187,7 +187,10 @@ struct ContentView: View {
             input = ""
             notice = nil
         } else {
-            notice = "That doesn't look like a link. Paste a full URL, e.g. https://youtu.be/…"
+            // Not a link: treat it as a song name and look it up.
+            manager.addSearch(text)
+            input = ""
+            notice = nil
         }
     }
 
@@ -201,13 +204,21 @@ struct ContentView: View {
 
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
         let manager = self.manager
+        let files = DroppedFiles()
+        let group = DispatchGroup()
         var accepted = false
         for provider in providers {
             if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
                 accepted = true
+                group.enter()
                 _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                    defer { group.leave() }
                     guard let url else { return }
-                    Task { @MainActor in manager.add(text: url.absoluteString) }
+                    if url.isFileURL {
+                        files.add(url)               // a song from Finder: split it into stems
+                    } else {
+                        Task { @MainActor in manager.add(text: url.absoluteString) }
+                    }
                 }
             } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
                 accepted = true
@@ -216,6 +227,11 @@ struct ContentView: View {
                     Task { @MainActor in manager.add(text: text) }
                 }
             }
+        }
+        // Wait until every dropped item has been read, so several songs are handled together.
+        group.notify(queue: .main) {
+            let urls = files.urls
+            if !urls.isEmpty { manager.addDroppedAudio(urls) }
         }
         return accepted
     }
@@ -257,4 +273,12 @@ struct EmptyStateView: View {
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
+}
+
+/// Collects the files from a drop, which arrive on background threads.
+private final class DroppedFiles: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: [URL] = []
+    func add(_ url: URL) { lock.lock(); stored.append(url); lock.unlock() }
+    var urls: [URL] { lock.lock(); defer { lock.unlock() }; return stored }
 }

@@ -92,12 +92,14 @@ private struct StemSettingsSection: View {
                     .disabled(!engine.isReady)
                 Toggle("Also save an instrumental (everything except vocals)", isOn: $settings.stemsInstrumental)
                     .disabled(!engine.isReady)
+                Toggle("Put the original song inside the stems folder", isOn: $settings.stemsKeepOriginal)
+                    .disabled(!engine.isReady)
             }
         } header: {
             Text("Stem separation")
         } footer: {
             Text(settings.stemsEnabled
-                 ? "Splits a song into Vocals, Drums, Bass and Other with Demucs, an open-source AI model that runs on your Mac. Use the stems button on a finished download, or turn on automatic splitting. A 4-minute song takes roughly a minute or two on Apple Silicon. Stems are saved in a “(Stems)” folder next to the song, in the format chosen above."
+                 ? "Splits a song into Vocals, Drums, Bass and Other with Demucs, an open-source AI model that runs on your Mac. Use the stems button on a finished download, or turn on automatic splitting. A 4-minute song takes roughly a minute or two on Apple Silicon. Stems are saved in a “(Stems)” folder next to the song, in the format chosen above, and the original song moves into that folder too."
                  : "Stem separation is off: the stems button is hidden and nothing is split. An installed engine stays on your Mac, so turning this back on is instant.")
                 .font(.caption)
                 .foregroundStyle(.secondary)

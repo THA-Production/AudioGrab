@@ -72,6 +72,114 @@ final class DownloadManager: ObservableObject {
         return urls.count
     }
 
+    /// Songs dragged into the window: no download, just split them into stems.
+    func addDroppedAudio(_ urls: [URL]) {
+        let files = urls.filter { $0.isFileURL && !$0.hasDirectoryPath }
+        guard !files.isEmpty else { return }
+        guard settings.stemsEnabled else {
+            presentAlert("Stem separation is off", "Turn on the Stems switch at the bottom of the window, then drop the song again.")
+            return
+        }
+        let audio = files.filter { DownloadJob.audioExtensions.contains($0.pathExtension.lowercased()) }
+        guard !audio.isEmpty else {
+            presentAlert("That isn't an audio file", "Drop audio files such as MP3, M4A, WAV or FLAC to split them into vocals, drums, bass and other.")
+            return
+        }
+        var added: [DownloadJob] = []
+        for file in audio {
+            let job = DownloadJob(link: file, platform: .file)
+            job.title = file.deletingPathExtension().lastPathComponent
+            job.subtitle = "Dropped file"
+            job.isDroppedFile = true
+            register(job)
+            job.outputFiles = [file]
+            job.detail = "Ready to split"
+            job.state = .finished
+            jobs.append(job)
+            added.append(job)
+        }
+        revision &+= 1
+        splitDropped(added)
+    }
+
+    private func splitDropped(_ added: [DownloadJob]) {
+        let engine = StemEngine.shared
+        if engine.isReady {
+            added.forEach(enqueueStems)
+            return
+        }
+        guard StemEngine.isSupportedMac else {
+            presentAlert("Stem separation needs Apple Silicon", "The separation engine (PyTorch) doesn't run on Intel Macs.")
+            return
+        }
+        guard !engine.isInstalling else {
+            presentAlert("The stem engine is still installing", "Watch its progress in Settings › General, then drop the song again.")
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = "Install the stem separation engine?"
+        alert.informativeText = "AudioGrab downloads Demucs, an open-source AI model that runs on your Mac. It's about 600 MB, is only downloaded once, and lives in Application Support (you can remove it in Settings)."
+        alert.addButton(withTitle: "Install and Split")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        for job in added {
+            job.isSplittingStems = true
+            job.stemError = nil
+            job.stemStatus = "Installing the stem engine…"
+        }
+        Task {
+            await engine.installAndWait()
+            for job in added where job.isSplittingStems {   // skip any the user cancelled meanwhile
+                job.isSplittingStems = false
+                if engine.isReady {
+                    self.enqueueStems(job)
+                } else if case .failed(let message) = engine.status {
+                    job.stemError = "Couldn't install the stem engine: \(message)"
+                }
+            }
+            self.revision &+= 1
+        }
+    }
+
+    /// Typed text that isn't a link: look the song up by name on YouTube.
+    func addSearch(_ query: String) {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        let encoded = text.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? text
+        let source = URL(string: "https://www.youtube.com/results?search_query=\(encoded)") ?? URL(string: "https://www.youtube.com")!
+        let track = TrackInfo(title: text, artists: [], isFreeText: true)
+        let job = DownloadJob(track: track, platform: .youtube, sourceURL: source, groupName: nil)
+        job.subtitle = "Song search"
+        register(job)
+        jobs.append(job)
+        schedule()
+    }
+
+    /// For a link that can't be read (an Instagram sound page): ask for the song name and search for it.
+    func promptSongName(for job: DownloadJob) {
+        let alert = NSAlert()
+        alert.messageText = "Search by song name"
+        alert.informativeText = "Type the song name (and the artist, if you know it) shown on the page. AudioGrab finds the full song on YouTube and saves it with tags."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 340, height: 24))
+        field.placeholderString = "e.g. Artist – Song title"
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Search")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        searchByName(job, query: field.stringValue)
+    }
+
+    func searchByName(_ job: DownloadJob, query: String) {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !job.isRunning else { return }
+        job.update(track: TrackInfo(title: text, artists: [], isFreeText: true))
+        job.subtitle = "Song search"
+        job.resetForRetry()
+        schedule()
+    }
+
     func schedule() {
         guard tools.isReady else { return }
         var running = jobs.filter { $0.isDownloading }.count
@@ -149,6 +257,7 @@ final class DownloadManager: ObservableObject {
                     expand(job, into: collection)
                 }
             case .link(let url):
+                if job.platform == .instagram, Platform.instagramKind(of: url) == .soundPage { job.needsSongName = true }
                 try Self.checkInstagram(url, platform: job.platform)
                 try await downloadDirect(job, url: url)
             case .track(let track):
@@ -215,7 +324,7 @@ final class DownloadManager: ObservableObject {
         guard platform == .instagram else { return }
         switch Platform.instagramKind(of: url) {
         case .soundPage:
-            throw DownloadError.failed("Instagram's sound pages can't be downloaded directly. Open the sound, tap a reel that uses it, copy that reel's link and paste it here.")
+            throw DownloadError.failed("Instagram sound pages need a login, so AudioGrab can't read them. Click “Search by song name” and type the song shown on the page, or paste the link of a reel that uses the sound.")
         case .profile:
             throw DownloadError.failed("This is an Instagram profile, not a post. Paste the link of a reel or post (or a story) to save its audio.")
         case .post, .story:
@@ -263,9 +372,14 @@ final class DownloadManager: ObservableObject {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
         let format = settings.format
-        let baseName = FileNamer.sanitize(track.displayName)
-        if let ext = format.fileExtension {
-            let existing = directory.appendingPathComponent(baseName).appendingPathExtension(ext)
+        var baseName = FileNamer.sanitize(track.displayName)
+        if !track.isFreeText, let ext = format.fileExtension {
+            var existing = directory.appendingPathComponent(baseName).appendingPathExtension(ext)
+            let moved = directory.appendingPathComponent(FileNamer.sanitize("\(baseName) (Stems)"), isDirectory: true)
+                .appendingPathComponent(baseName).appendingPathExtension(ext)
+            if !FileManager.default.fileExists(atPath: existing.path), FileManager.default.fileExists(atPath: moved.path) {
+                existing = moved // the song was moved into its stems folder
+            }
             if FileManager.default.fileExists(atPath: existing.path) {
                 job.outputFiles = [existing]
                 job.detail = "Already in your library"
@@ -289,6 +403,15 @@ final class DownloadManager: ObservableObject {
         guard let match else {
             throw DownloadError.failed(
                 "Couldn't find a confident YouTube match for “\(track.displayName)”, so nothing was saved (better than the wrong song). Try again later, or paste the song's YouTube link.")
+        }
+        if track.isFreeText {
+            // Typed by hand: take the proper name and artist from the video we found.
+            let described = YouTubeMatcher.describe(match.candidate)
+            track.title = described.title
+            track.artists = described.artist.isEmpty ? [] : [described.artist]
+            track.isFreeText = false
+            job.update(track: track)
+            baseName = FileNamer.sanitize(track.displayName)
         }
         let source = "\(match.candidate.channel.isEmpty ? "YouTube" : match.candidate.channel) – \(match.candidate.title)"
         job.appendLog("Using: \(source) (\(match.candidate.id))")
@@ -424,16 +547,24 @@ final class DownloadManager: ObservableObject {
             return
         }
         let files = job.audioFiles
-        let options = StemSeparator.Options(
+        var options = StemSeparator.Options(
             format: settings.format, mp3Quality: settings.mp3Quality,
-            includeInstrumental: settings.stemsInstrumental, ffmpeg: ffmpeg)
+            includeInstrumental: settings.stemsInstrumental, moveOriginal: settings.stemsKeepOriginal, ffmpeg: ffmpeg)
+        if job.isDroppedFile { options.copyInsteadOfMove = true }
         var folders: [URL] = []
         do {
             for (index, file) in files.enumerated() {
+                if job.isDroppedFile {
+                    // A song from elsewhere: put the stems beside it, or in the download folder if that
+                    // location can't be written to (a read-only disk, for example).
+                    let home = file.deletingLastPathComponent()
+                    options.outputParent = FileManager.default.isWritableFile(atPath: home.path) ? nil : settings.outputFolder
+                    try? FileManager.default.createDirectory(at: settings.outputFolder, withIntermediateDirectories: true)
+                }
                 let prefix = files.count > 1 ? "Song \(index + 1) of \(files.count) · " : ""
                 let share = 1 / Double(files.count)
                 let base = Double(index) * share
-                let folder = try await StemSeparator.separate(
+                let result = try await StemSeparator.separate(
                     file, options: options,
                     onProgress: { fraction, note in
                         await MainActor.run {
@@ -442,7 +573,11 @@ final class DownloadManager: ObservableObject {
                         }
                     },
                     onLog: { line in await MainActor.run { job.appendLog(line) } })
-                folders.append(folder)
+                folders.append(result.folder)
+                // The original may now live inside the stems folder: keep the row pointing at it.
+                if result.original != file, let position = job.outputFiles.firstIndex(of: file) {
+                    job.outputFiles[position] = result.original
+                }
             }
             job.stemFolders = folders
             job.stemStatus = "Stems saved"

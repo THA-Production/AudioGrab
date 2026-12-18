@@ -3,7 +3,7 @@ import SwiftUI
 /// The services AudioGrab knows about. Anything else is handed to yt-dlp as-is,
 /// which supports well over a thousand sites.
 enum Platform: String, CaseIterable, Identifiable, Sendable {
-    case youtube, instagram, tiktok, spotify, appleMusic, soundcloud, other
+    case youtube, instagram, tiktok, spotify, appleMusic, soundcloud, other, file
 
     var id: String { rawValue }
 
@@ -19,6 +19,7 @@ enum Platform: String, CaseIterable, Identifiable, Sendable {
         case .appleMusic: "Apple Music"
         case .soundcloud: "SoundCloud"
         case .other: "Web"
+        case .file: "File"
         }
     }
 
@@ -31,6 +32,7 @@ enum Platform: String, CaseIterable, Identifiable, Sendable {
         case .appleMusic: "music.quarternote.3"
         case .soundcloud: "cloud.fill"
         case .other: "link"
+        case .file: "waveform"
         }
     }
 
@@ -43,6 +45,7 @@ enum Platform: String, CaseIterable, Identifiable, Sendable {
         case .appleMusic: [Color(red: 1.0, green: 0.36, blue: 0.47), Color(red: 0.96, green: 0.13, blue: 0.27)]
         case .soundcloud: [Color(red: 1.0, green: 0.6, blue: 0.1), Color(red: 1.0, green: 0.33, blue: 0.0)]
         case .other: [Color(white: 0.6), Color(white: 0.4)]
+        case .file: [Color(red: 0.36, green: 0.55, blue: 0.98), Color(red: 0.25, green: 0.33, blue: 0.85)]
         }
     }
 

@@ -129,6 +129,9 @@ struct JobRow: View {
                     iconButton("magnifyingglass.circle", help: "Show in Finder") { job.revealInFinder() }
                 }
             case .failed:
+                if job.needsSongName {
+                    iconButton("text.magnifyingglass", help: "Search by song name…") { manager.promptSongName(for: job) }
+                }
                 iconButton("doc.text.magnifyingglass", help: "Show log") { showingLog = true }
                 iconButton("arrow.clockwise.circle", help: "Try again") { manager.retry(job) }
             case .cancelled:
@@ -168,6 +171,9 @@ struct JobRow: View {
         Button("Copy Link") {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(job.sourceURL.absoluteString, forType: .string)
+        }
+        if job.needsSongName, case .failed = job.state {
+            Button("Search by Song Name…") { manager.promptSongName(for: job) }
         }
         Button("Show Log") { showingLog = true }
         Divider()

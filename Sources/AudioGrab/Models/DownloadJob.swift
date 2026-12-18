@@ -62,6 +62,9 @@ final class DownloadJob: ObservableObject, Identifiable {
     @Published var outputFiles: [URL] = []
     @Published private(set) var log: [String] = []
 
+    /// Set for an Instagram sound-page link: the user can type the song name instead.
+    @Published var needsSongName = false
+
     // Stem separation happens after the download, as a second step on the same row.
     @Published var isSplittingStems = false
     @Published var stemStatus = ""
@@ -81,11 +84,16 @@ final class DownloadJob: ObservableObject, Identifiable {
         (state == .finished || state == .skipped) && !isSplittingStems && !audioFiles.isEmpty
     }
 
+    /// Audio formats stems can be made from.
+    static let audioExtensions: Set<String> = ["mp3", "m4a", "aac", "opus", "ogg", "flac", "wav", "aif", "aiff", "caf", "webm", "mka"]
+
+    /// True for a song the user dropped in (not downloaded by AudioGrab): it is never moved, only copied.
+    var isDroppedFile = false
+
     /// The downloaded files that stems can be made from.
     var audioFiles: [URL] {
-        let allowed: Set<String> = ["mp3", "m4a", "aac", "opus", "ogg", "flac", "wav", "webm", "mka"]
-        return outputFiles.filter {
-            allowed.contains($0.pathExtension.lowercased()) && FileManager.default.fileExists(atPath: $0.path)
+        outputFiles.filter {
+            Self.audioExtensions.contains($0.pathExtension.lowercased()) && FileManager.default.fileExists(atPath: $0.path)
         }
     }
 
@@ -120,6 +128,7 @@ final class DownloadJob: ObservableObject, Identifiable {
         outputFiles = []
         stemError = nil
         stemFolders = []
+        needsSongName = false
         state = .queued
     }
 

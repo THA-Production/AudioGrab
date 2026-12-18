@@ -23,6 +23,7 @@ final class AppSettings: ObservableObject {
         static let stemsEnabled = "stemsEnabled"
         static let stemsAfterDownload = "stemsAfterDownload"
         static let stemsInstrumental = "stemsInstrumental"
+        static let stemsKeepOriginal = "stemsKeepOriginal"
     }
 
     @Published var outputFolder: URL { didSet { store(outputFolder.path, Key.outputFolder) } }
@@ -40,6 +41,7 @@ final class AppSettings: ObservableObject {
     @Published var autoCheckAppUpdates: Bool { didSet { store(autoCheckAppUpdates, Key.autoCheckAppUpdates) } }
     @Published var stemsEnabled: Bool { didSet { store(stemsEnabled, Key.stemsEnabled) } }
     @Published var stemsAfterDownload: Bool { didSet { store(stemsAfterDownload, Key.stemsAfterDownload) } }
+    @Published var stemsKeepOriginal: Bool { didSet { store(stemsKeepOriginal, Key.stemsKeepOriginal) } }
     @Published var stemsInstrumental: Bool { didSet { store(stemsInstrumental, Key.stemsInstrumental) } }
 
     private init() {
@@ -64,6 +66,7 @@ final class AppSettings: ObservableObject {
         stemsEnabled = defaults.object(forKey: Key.stemsEnabled) as? Bool ?? true
         stemsAfterDownload = defaults.object(forKey: Key.stemsAfterDownload) as? Bool ?? false
         stemsInstrumental = defaults.object(forKey: Key.stemsInstrumental) as? Bool ?? true
+        stemsKeepOriginal = defaults.object(forKey: Key.stemsKeepOriginal) as? Bool ?? true
     }
 
     private func store(_ value: Any, _ key: String) {

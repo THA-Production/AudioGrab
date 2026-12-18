@@ -22,15 +22,17 @@ The RapidAPI "YouTube MP3" API, the Apify Instagram actors and the hosted TikTok
 
 Paste the link of a **reel, post or story** and AudioGrab saves its audio (Instagram often needs you signed in: Settings › Accounts › *Use cookies from your browser*). Files are named `<title> [<post id>]`, so two reels from the same account never overwrite each other. Posts without any sound get a clear message instead of an error, and any leftover video is cleaned up.
 
-Instagram's own **sound pages** (`instagram.com/reels/audio/…`) and profiles can't be downloaded: open the sound, tap a reel that uses it and paste that reel's link.
+Instagram's own **sound pages** (`instagram.com/reels/audio/…`) need a login, so AudioGrab can't read them. Paste the link anyway and click **Search by song name**: type what the page shows and AudioGrab finds the full song on YouTube and tags it (or paste the link of a reel that uses the sound). Profiles aren't supported.
 
 ## Stem separation (optional)
 
 Split any downloaded song into **Vocals, Drums, Bass and Other**, plus an instrumental, using [Demucs](https://github.com/facebookresearch/demucs) running locally on your Mac. Click the stems button on a finished download, or turn on **Settings › General › Stem separation** to split every download automatically.
 
 - Needs Apple Silicon. The first time you use it, AudioGrab downloads the engine (about 600 MB: Python, PyTorch and the model) into `~/Library/Application Support/AudioGrab/stems`. Nothing is installed system-wide, and **Settings › General** can remove it again.
-- Stems are saved in a `Song (Stems)` folder next to the song, in the format chosen under Output (Original format uses FLAC, since stems have no original).
+- Stems are saved in a `Song (Stems)` folder, in the format chosen under Output (Original format uses FLAC, since stems have no original). The original song moves into that folder too (switch this off in Settings).
 - A 4-minute song takes roughly a minute or two. Only one song is split at a time.
+- **Drag songs from Finder into the window** to split them without downloading anything. Dropped songs are copied into the stems folder, never moved, and the stems go next to the song (or into the download folder if that place can't be written to).
+- You can also **type a song name** into the link box (for example `mwira paris`): AudioGrab finds the song on YouTube and saves it with a proper title and artist.
 
 ## Requirements
 
