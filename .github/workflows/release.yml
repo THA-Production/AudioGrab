@@ -23,7 +23,17 @@ jobs:
       - name: Zip app
         run: ditto -c -k --keepParent dist/AudioGrab.app AudioGrab.zip
 
-      - name: Publish release
+      # The description comes from release-notes/<tag>.md when that file exists, otherwise GitHub
+      # generates one.
+      - name: Publish release (notes from release-notes/<tag>.md)
+        if: hashFiles(format('release-notes/{0}.md', github.ref_name)) != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          files: AudioGrab.zip
+          body_path: release-notes/${{ github.ref_name }}.md
+
+      - name: Publish release (generated notes)
+        if: hashFiles(format('release-notes/{0}.md', github.ref_name)) == ''
         uses: softprops/action-gh-release@v2
         with:
           files: AudioGrab.zip

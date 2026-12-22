@@ -1,0 +1,35 @@
+name: Release notes
+
+# Pushing release-notes/<tag>.md (for example release-notes/v2.7.md) sets the description of
+# that GitHub release to the file's contents. If the release doesn't exist yet, the Release
+# workflow picks the file up when the tag is pushed.
+on:
+  push:
+    branches: [main]
+    paths: ["release-notes/*.md"]
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Update the release descriptions
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for file in $(git diff --name-only --diff-filter=AM HEAD^ HEAD -- 'release-notes/*.md'); do
+            tag="$(basename "$file" .md)"
+            if gh release view "$tag" >/dev/null 2>&1; then
+              gh release edit "$tag" --notes-file "$file"
+              echo "Updated the description of $tag"
+            else
+              echo "No release $tag yet: the Release workflow will use $file when it is created."
+            fi
+          done
