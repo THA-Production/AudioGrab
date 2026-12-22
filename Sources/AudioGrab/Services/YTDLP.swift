@@ -121,6 +121,14 @@ enum YTDLP {
         }
     }
 
+    /// True when yt-dlp failed because it couldn't read the chosen browser's cookies (not because of the link).
+    static func isCookieProblem(_ text: String) -> Bool {
+        let lower = text.lowercased()
+        guard lower.contains("cookie") else { return false }
+        return ["could not find", "cookies database", "cookie database", "decrypt", "keychain", "not permitted", "permission denied", "unable to read"]
+            .contains { lower.contains($0) }
+    }
+
     /// Turns yt-dlp's error lines into something a person can act on.
     private static func friendlyError(_ line: String) -> String {
         var message = line.replacingOccurrences(of: "ERROR: ", with: "")
@@ -133,6 +141,12 @@ enum YTDLP {
             }
         }
         let lower = message.lowercased()
+        if isCookieProblem(lower) {
+            return "AudioGrab couldn't read your browser's cookies (\(message)). Choose another browser, or “Don't use cookies”, in Settings › Accounts."
+        }
+        if lower.contains("no working app info") {
+            return "TikTok isn't letting AudioGrab read this kind of link. Paste the link of a video instead (for a sound page, a video that uses the sound)."
+        }
         if lower.contains("unable to obtain file audio codec") || lower.contains("does not contain any stream") {
             return "This post has no audio track (it's a silent video), so there's nothing to save."
         }

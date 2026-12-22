@@ -69,6 +69,18 @@ enum Platform: String, CaseIterable, Identifiable, Sendable {
         return .profile
     }
 
+    enum TikTokKind: Sendable { case video, sound }
+
+    static func tiktokKind(of url: URL) -> TikTokKind {
+        url.path.lowercased().contains("/music/") ? .sound : .video
+    }
+
+    /// vm.tiktok.com/…, vt.tiktok.com/…, tiktok.com/t/…: share links that redirect somewhere else.
+    static func isTikTokShortLink(_ url: URL) -> Bool {
+        let host = url.host?.lowercased() ?? ""
+        return host.hasPrefix("vm.") || host.hasPrefix("vt.") || url.path.lowercased().hasPrefix("/t/")
+    }
+
     static func detect(_ url: URL) -> Platform {
         guard let host = url.host?.lowercased() else { return .other }
         func matches(_ domains: String...) -> Bool {

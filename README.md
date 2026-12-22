@@ -127,3 +127,5 @@ Download content you own, content that's freely licensed, or content you have pe
 ## Credits
 
 Built on [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense) and [FFmpeg](https://ffmpeg.org) (LGPL/GPL), which are installed separately. The Spotify/Apple Music matching idea comes from [spotDL](https://github.com/spotDL/spotify-downloader).
+
+The service logos in the link box and download list come from [Simple Icons](https://github.com/simple-icons/simple-icons) (CC0). Instagram, TikTok, YouTube, Spotify, Apple Music and SoundCloud, and their logos, are trademarks of their owners. AudioGrab only shows them to indicate which service a link comes from and is not affiliated with any of them. Stem separation uses [Demucs](https://github.com/facebookresearch/demucs).

@@ -257,8 +257,12 @@ final class DownloadManager: ObservableObject {
                     expand(job, into: collection)
                 }
             case .link(let url):
+                // Short TikTok share links hide whether they lead to a video or a sound: look.
+                let tiktokTarget: URL? = job.platform == .tiktok ? await TikTokLinks.expand(url) : nil
                 if job.platform == .instagram, Platform.instagramKind(of: url) == .soundPage {
                     try await downloadInstagramSound(job, page: url)
+                } else if let tiktokTarget, Platform.tiktokKind(of: tiktokTarget) == .sound {
+                    try await downloadTikTokSound(job, page: tiktokTarget)
                 } else {
                     try Self.checkInstagram(url, platform: job.platform)
                     try await downloadDirect(job, url: url)
@@ -363,6 +367,57 @@ final class DownloadManager: ObservableObject {
         }
         let length = sound.duration.map { " · \(Self.formatDuration($0))" } ?? ""
         finish(job, files: [file], note: "Instagram sound\(length)")
+    }
+
+    /// A TikTok sound page: open it, take the first video that uses the sound, and save that video's audio.
+    private func downloadTikTokSound(_ job: DownloadJob, page: URL) async throws {
+        job.state = .resolving
+        job.detail = "Opening the sound page…"
+        // The share link carries the sharer's ids in its query: the page doesn't need them.
+        var parts = URLComponents(url: page, resolvingAgainstBaseURL: false)
+        parts?.query = nil
+        parts?.fragment = nil
+        let clean = parts?.url ?? page
+
+        let sound = await TikTokSoundResolver.resolve(clean)
+        try Task.checkCancellation()
+        guard let sound else {
+            job.needsSongName = true
+            throw DownloadError.failed("Couldn't read this TikTok sound page. Try again, or paste the link of a video that uses the sound, or click “Search by song name”.")
+        }
+
+        let baseName = FileNamer.sanitize(sound.name.isEmpty ? "TikTok sound" : sound.name)
+        job.title = baseName
+        job.subtitle = "TikTok sound"
+        job.appendLog("Using the first video that uses this sound: \(sound.videoURL.absoluteString)")
+
+        job.state = .downloading
+        job.detail = "Starting…"
+        let directory = settings.outputFolder
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let request = YTDLPRequest(
+            target: sound.videoURL.absoluteString,
+            outputDirectory: directory,
+            outputTemplate: FileNamer.escapeTemplate(baseName) + ".%(ext)s",
+            allowPlaylists: false,
+            embedThumbnail: false)
+        let startedAt = Date()
+        let result = try await runYTDLP(request, for: job, matching: true) // matching: keep our own title
+        guard let file = result.files.first else {
+            discardLeftovers(result.started, since: startedAt, job: job)
+            throw DownloadError.failed(result.errorMessage ?? "yt-dlp didn't produce a file (exit code \(result.status)).")
+        }
+
+        if let ffmpeg = tools.ffmpeg {
+            // "PlaqueBoyMax - original sound": the creator first, then the sound's name.
+            var tags = TrackInfo(title: sound.name, artists: [])
+            if let dash = sound.name.range(of: " - ") {
+                tags.artists = [String(sound.name[..<dash.lowerBound])]
+                tags.title = String(sound.name[dash.upperBound...])
+            }
+            _ = await Tagger.apply(tags, to: file, ffmpeg: ffmpeg, artwork: nil)
+        }
+        finish(job, files: [file], note: "TikTok sound · audio of the first video that uses it")
     }
 
     /// Instagram's "sound" pages and profiles can't be downloaded: say what to do instead.
@@ -648,14 +703,28 @@ final class DownloadManager: ObservableObject {
 
     // MARK: yt-dlp
 
+    /// Runs yt-dlp. Browser cookies are optional: when the chosen browser's cookies can't be read
+    /// (the browser isn't installed, or its profile is somewhere else), try again without them
+    /// instead of failing, because most links work without being signed in.
     private func runYTDLP(_ request: YTDLPRequest, for job: DownloadJob, matching: Bool) async throws -> YTDLPResult {
+        var cookies = settings.cookieBrowser
+        var result = try await runYTDLPOnce(request, for: job, matching: matching, cookies: cookies)
+        if cookies != .none, result.files.isEmpty, let message = result.errorMessage, YTDLP.isCookieProblem(message) {
+            job.appendLog("Couldn't read \(cookies.label) cookies, so trying again without them.")
+            cookies = .none
+            result = try await runYTDLPOnce(request, for: job, matching: matching, cookies: cookies)
+        }
+        return result
+    }
+
+    private func runYTDLPOnce(_ request: YTDLPRequest, for job: DownloadJob, matching: Bool, cookies: CookieBrowser) async throws -> YTDLPResult {
         guard let ytdlp = tools.ytdlp else {
             throw DownloadError.failed("yt-dlp isn't installed — see Settings › Tools.")
         }
         let options = YTDLP.Options(
             format: settings.format,
             mp3Quality: settings.mp3Quality,
-            cookies: settings.cookieBrowser,
+            cookies: cookies,
             ffmpegDirectory: tools.ffmpeg?.deletingLastPathComponent())
         let arguments = YTDLP.arguments(for: request, options: options)
         job.appendLog("$ yt-dlp " + arguments.map { $0.contains(" ") ? "\"\($0)\"" : $0 }.joined(separator: " "))

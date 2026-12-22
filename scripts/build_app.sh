@@ -43,6 +43,7 @@ ICON_KEY=""
 ICONSET="$DIST/AppIcon.iconset"
 rm -rf "$ICONSET"
 cp Resources/THA-Logo.png "$APP/Contents/Resources/THA-Logo.png"
+cp Resources/PlatformLogos/*.png "$APP/Contents/Resources/"
 if swift scripts/make_icon.swift "$ICONSET" Resources/AppIcon-master.png >/dev/null 2>&1 \
    && iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"; then
   ICON_KEY="<key>CFBundleIconFile</key><string>AppIcon</string>"

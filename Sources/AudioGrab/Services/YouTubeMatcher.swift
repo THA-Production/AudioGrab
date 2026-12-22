@@ -93,8 +93,12 @@ enum YouTubeMatcher {
         if cookies != .none { arguments += ["--cookies-from-browser", cookies.rawValue] }
         arguments += ["--", "ytsearch10:\(query)"]
 
-        let result = try await ProcessRunner.capture(
+        var result = try await ProcessRunner.capture(
             executable: ytdlp, arguments: arguments, environment: ToolLocator.environment())
+        if cookies != .none, result.status != 0, YTDLP.isCookieProblem(result.output) {
+            // The chosen browser's cookies can't be read: searching doesn't need them.
+            return try await search(query, ytdlp: ytdlp, cookies: .none, startingAt: offset)
+        }
         var candidates: [Candidate] = []
         for line in result.output.split(separator: "\n") where line.hasPrefix("AGCAND\t") {
             let fields = line.split(separator: "\t", maxSplits: 4, omittingEmptySubsequences: false).map(String.init)
